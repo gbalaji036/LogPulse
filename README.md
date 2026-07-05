@@ -38,3 +38,45 @@ LogPulse is a production-grade, stateful **Security Information and Event Manage
                │
                ▼
 [ UI Analytics Panel / PDF Compliance Reporting ]
+
+
+
+
+💻 Tech Stack & Framework Footprint
+Language Platform: Python
+
+Web Architecture Core: FastAPI / Uvicorn Asynchronous Routing
+
+Telemetry Emulation Engine: Multithreaded Background Loop Thread
+
+Frontend Visualization Layout: TailwindCSS / Glassmorphism UI Design
+
+Production Deployment Pipeline: GitHub CI/CD to Render Linux Containers
+
+🛠️ Local Installation & Environment Setup
+1. Clone the Target Repository
+git clone [https://github.com/gbalaji036/LogPulse.git](https://github.com/gbalaji036/LogPulse.git)
+cd LogPulse
+2. Configure an Isolated Python Virtual Environment
+python -m venv venv
+# On Windows Activator Script:
+venv\Scripts\activate
+# On Linux / macOS Terminal:
+source venv/bin/activate
+3. Install Production Dependencies
+pip install -r requirements.txt
+4. Execute the Local Application Server Engine
+uvicorn main:app --reload --host 127.0.0.1 --port 8000
+
+Open your standard browser window and navigate to http://127.0.0.1:8000 to view the running SIEM Command Center locally.
+
+📊 Infrastructure Log Simulation Engine
+To facilitate local assessment without attaching live datacenter networks, the codebase spawns a dedicated background thread running a structured Internal Cloud Log Simulator.
+Every 1 to 2 seconds, it generates a mixture of ambient consumer user logins (85% probability footprint) and sharp, programmatic brute-force threats targeting high-value root endpoints (15% path weight) from known external indicator IPs like 185.220.101.5.
+
+⚖️ License
+Distributed under the MIT License. See LICENSE inside the repository structure for further compliance metrics.
+
+
+
+
