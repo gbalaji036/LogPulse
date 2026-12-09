@@ -1,5 +1,7 @@
 import re
 import time
+import ipaddress
+from datetime import datetime
 import random
 import threading
 import requests
@@ -21,6 +23,8 @@ LOG_PATTERN = r"\[(.*?)\] IP:(.*?) \| USER:(.*?) \| STATUS:(.*)"
 failed_attempts = defaultdict(lambda: deque(maxlen=10))
 all_alerts = []
 metrics = {"total_processed": 0, "critical_alerts": 0}
+log_offset = 0  # byte position already read in LOG_FILE, so each line is processed once
+log_lock = threading.Lock()
 
 def background_log_simulator():
     """
@@ -69,7 +73,17 @@ async def startup_event():
     threading.Thread(target=background_log_simulator, daemon=True).start()
 
 def get_geoip_data(ip):
-    """Enriches alert data with real-world geographic context via API"""
+    """Enriches alert data with geographic context via the ip-api.com API.
+
+    Private and reserved addresses are never sent out. Note: ip-api's free tier
+    only supports plain HTTP, so the lookup is unencrypted; only the public
+    attacker IP is sent, never log contents or usernames.
+    """
+    try:
+        if not ipaddress.ip_address(ip).is_global:
+            return "Private / internal IP"
+    except ValueError:
+        return "Invalid IP"
     try:
         response = requests.get(f"http://ip-api.com/json/{ip}", timeout=2)
         if response.status_code == 200:
@@ -83,7 +97,8 @@ def get_geoip_data(ip):
 def enforce_active_defense(ip):
     """SOAR Interaction: Appends malicious IP directly to the system blocklist"""
     try:
-        with open(BLOCKLIST_FILE, "r+") as f:
+        with open(BLOCKLIST_FILE, "a+") as f:
+            f.seek(0)
             blocked = f.read().splitlines()
             if ip not in blocked:
                 f.write(f"{ip}\n")
@@ -101,8 +116,13 @@ def process_log_line(line):
         return None
         
     timestamp_str, ip, user, status = match.groups()
+    ip = ip.strip()
     status = status.strip()
-    current_time = time.time()
+    # Use the event time from the log line, not the time we happened to read it
+    try:
+        current_time = datetime.strptime(timestamp_str, "%Y-%m-%d %H:%M:%S").timestamp()
+    except ValueError:
+        current_time = time.time()
     
     if status == "FAILED":
         failed_attempts[ip].append(current_time)
@@ -134,16 +154,26 @@ def process_log_line(line):
             return alert
     return None
 
+def process_new_log_lines():
+    """Reads only the lines appended since the last call, so no event is counted twice."""
+    global log_offset
+    with log_lock:
+        try:
+            with open(LOG_FILE, "r") as f:
+                f.seek(log_offset)
+                while True:
+                    line = f.readline()
+                    if not line or not line.endswith("\n"):
+                        break  # stop at a partly written last line; read it next time
+                    log_offset = f.tell()
+                    process_log_line(line)
+        except FileNotFoundError:
+            pass
+
 @app.get("/", response_class=HTMLResponse)
 async def get_dashboard(request: Request):
     # Process trailing data segments to verify runtime state metrics
-    try:
-        with open(LOG_FILE, "r") as f:
-            lines = f.readlines()
-            for line in lines[-50:]: 
-                process_log_line(line)
-    except Exception:
-        pass
+    process_new_log_lines()
             
     # Configured template instantiation parameters for FastAPI
     return templates.TemplateResponse(
@@ -155,12 +185,7 @@ async def get_dashboard(request: Request):
 @app.get("/api/refresh")
 async def refresh_api():
     """Endpoint tailored for seamless frontend asynchronous polling updates"""
-    try:
-        with open(LOG_FILE, "r") as f:
-            for line in f.readlines():
-                process_log_line(line)
-    except Exception:
-        pass
+    process_new_log_lines()
     return {"metrics": metrics, "alerts": all_alerts[::-1]}
 
 @app.get("/api/report")
@@ -196,7 +221,7 @@ async def generate_pdf_report():
             c.setFont("Helvetica", 9)
         
         # Mask sensitive characters to maintain proper compliance data handling protocols
-        masked_ip = alert['attacker_ip'].replace(alert['attacker_ip'].split('.')[0], '***')
+        masked_ip = '***.' + '.'.join(alert['attacker_ip'].split('.')[1:])
         text = f"[{alert['timestamp']}] {alert['type']} - {alert['message']} | Source IP: {masked_ip} | Location: {alert['location']}"
         c.drawString(60, y, text)
         y -= 25
